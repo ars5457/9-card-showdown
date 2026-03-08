@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>9-Card Premium Showdown V3</title>
+    <style>
+        :root {
+            --casino-green: #0b3d20;
+            --gold: #d4af37;
+            --card-bg: #fdfbf7;
+            --red-suit: #d32f2f;
+            --black-suit: #1a1a1a;
+        }
+        body {
+            background: radial-gradient(circle at center, #145e33 0%, var(--casino-green) 100%);
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 20px;
+            min-height: 100vh;
+            user-select: none; /* Prevents text highlighting while dragging */
+        }
+        h1 { color: var(--gold); text-transform: uppercase; letter-spacing: 2px; text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+        
+        /* Card Styling */
+        .hand, .set-container { display: flex; gap: 15px; justify-content: center; flex-wrap: wrap; margin-top: 10px; min-height: 120px; }
+        .card {
+            width: 80px; height: 115px; background-color: var(--card-bg); border-radius: 8px;
+            display: flex; justify-content: center; align-items: center; font-size: 28px; font-weight: bold;
+            box-shadow: 2px 4px 10px rgba(0,0,0,0.4); cursor: grab; transition: transform 0.1s ease; 
+            border: 1px solid #ddd; position: relative;
+        }
+        .card:active { cursor: grabbing; transform: scale(1.05); z-index: 10; }
+        .card::before { content: ''; position: absolute; top: 4px; left: 4px; right: 4px; bottom: 4px; border: 1px solid rgba(0,0,0,0.1); border-radius: 4px; pointer-events: none; }
+        .red { color: var(--red-suit); }
+        .black { color: var(--black-suit); }
+        .card.hidden { background: repeating-linear-gradient(45deg, #1a2a6c, #1a2a6c 10px, #b21f1f 10px, #b21f1f 20px); border: 2px solid white; color: transparent; cursor: default; }
+        
+        /* Layout Areas */
+        .center-area { display: flex; gap: 60px; justify-content: center; align-items: center; margin: 30px 0; }
+        .deck-card { background-color: var(--gold); color: #000; border: 2px solid white; cursor: pointer; }
+        .deck-card:hover { transform: translateY(-5px); box-shadow: 2px 8px 15px rgba(0,0,0,0.5); }
+        .empty-slot { width: 80px; height: 115px; border: 2px dashed rgba(255,255,255,0.4); border-radius: 8px; display: flex; justify-content: center; align-items: center; color: rgba(255,255,255,0.5); font-size: 14px; }
+        
+        /* Status & Buttons */
+        #status { font-size: 20px; font-weight: bold; margin: 15px auto; background: rgba(0,0,0,0.6); padding: 15px 30px; border-radius: 8px; border: 1px solid var(--gold); display: inline-block; max-width: 600px;}
+        .highlight { color: var(--gold); }
+        button { background-color: var(--gold); color: black; border: none; padding: 10px 20px; font-size: 16px; font-weight: bold; border-radius: 5px; cursor: pointer; margin-top: 15px; transition: 0.2s; }
+        button:hover { background-color: #f3c623; transform: scale(1.05); }
+        button:disabled { background-color: #555; color: #888; cursor: not-allowed; transform: none; }
+
+        /* Phases */
+        #phase2, #phase3 { display: none; }
+        .set-box { background: rgba(0,0,0,0.3); padding: 15px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); }
+        .score-board { display: flex; justify-content: center; gap: 50px; font-size: 24px; color: var(--gold); margin-bottom: 20px; }
+    </style>
+</head>
+<body>
+
+    <h1>9-Card Premium Showdown</h1>
+    <div id="status">Click the <span class="highlight">Deck</span> to draw your first card.</div>
+
+    <div id="phase1">
+        <div>
+            <h3 style="color:#aaa;">Bot's Hand</h3>
+            <div id="bot-hand" class="hand"></div>
+        </div>
+
+        <div class="center-area">
+            <div>
+                <h3>Deck (<span id="cards-left">34</span>)</h3>
+                <div id="deck" class="card deck-card" onclick="drawCard()">DRAW</div>
+            </div>
+            <div>
+                <h3>Waste Pile</h3>
+                <div id="waste" class="empty-slot">Empty</div>
+            </div>
+        </div>
+
+        <div>
+            <h3>Your Hand</h3>
+            <p style="font-size: 14px; color: #a5d6a7;">Drag cards to rearrange. <strong>Double-click</strong> a card to discard it.</p>
+            <div id="player-hand" class="hand"></div>
+        </div>
+    </div>
+
+    <div id="phase2">
+        <h3 style="color: var(--gold);">Organize Your 3 Sets</h3>
+        <p>Click cards from your hand to move them into sets. Click a card in a set to return it.</p>
+        
+        <div id="organize-hand" class="hand" style="margin-bottom: 30px;"></div>
+        
+        <div style="display: flex; justify-content: center; gap: 20px;">
+            <div class="set-box"><h4>Set 1</h4><div id="build-set-0" class="hand"></div></div>
+            <div class="set-box"><h4>Set 2</h4><div id="build-set-1" class="hand"></div></div>
+            <div class="set-box"><h4>Set 3</h4><div id="build-set-2" class="hand"></div></div>
+        </div>
+        <button id="ready-btn" onclick="startShowdown()" disabled>Ready for Showdown</button>
+    </div>
+
+    <div id="phase3">
+        <div class="score-board">
+            <div>Bot Score: <span id="bot-score">0</span></div>
+            <div>Your Score: <span id="player-score">0</span></div>
+        </div>
+
+        <div>
+            <h3 style="color:#aaa;">Bot's Played Set</h3>
+            <div id="bot-play-area" class="hand" style="min-height: 120px; margin-bottom: 30px;">
+                <div class="empty-slot">Waiting</div>
+            </div>
+        </div>
+
+        <div>
+            <h3 style="color: var(--gold);">Choose a Set to Play</h3>
+            <div style="display: flex; justify-content: center; gap: 20px;">
+                <div class="set-box">
+                    <div id="play-set-0" class="hand"></div>
+                    <button id="btn-play-0" onclick="playRound(0)">Play Set 1</button>
+                </div>
+                <div class="set-box">
+                    <div id="play-set-1" class="hand"></div>
+                    <button id="btn-play-1" onclick="playRound(1)">Play Set 2</button>
+                </div>
+                <div class="set-box">
+                    <div id="play-set-2" class="hand"></div>
+                    <button id="btn-play-2" onclick="playRound(2)">Play Set 3</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const suits = ['♠', '♥', '♦', '♣'];
+        const values = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+        const valMap = {'2':2, '3':3, '4':4, '5':5, '6':6, '7':7, '8':8, '9':9, '10':10, 'J':11, 'Q':12, 'K':13, 'A':14};
+        
+        let deck = [], playerHand = [], botHand = [], wastePile = [];
+        let playerSets = [[], [], []], botSets = [[], [], []];
+        let playerTurn = true, hasDrawn = false;
+        let pWins = 0, bWins = 0;
+        let draggedCardIndex = null; // For Drag and Drop
+
+        function getCardHTML(card) {
+            const colorClass = (card.suit === '♥' || card.suit === '♦') ? 'red' : 'black';
+            return `<span class="${colorClass}">${card.value}${card.suit}</span>`;
+        }
+
+        // --- DRAG AND DROP LOGIC ---
+        function dragStart(event, index) {
+            draggedCardIndex = index;
+            event.dataTransfer.effectAllowed = "move";
+        }
+        function dragOver(event) {
+            event.preventDefault(); // Allows dropping
+        }
+        function drop(event, targetIndex) {
+            event.preventDefault();
+            if (draggedCardIndex === null || draggedCardIndex === targetIndex) return;
+            
+            // Remove the card from the old spot and insert it at the new spot
+            const cardToMove = playerHand.splice(draggedCardIndex, 1)[0];
+            playerHand.splice(targetIndex, 0, cardToMove);
+            
+            draggedCardIndex = null;
+            updatePhase1UI();
+        }
+
+        // --- PHASE 1: DRAW / DISCARD LOGIC ---
+        function initGame() {
+            for (let s of suits) for (let v of values) deck.push({ suit: s, value: v, num: valMap[v] });
+            deck.sort(() => Math.random() - 0.5);
+            for (let i = 0; i < 9; i++) { playerHand.push(deck.pop()); botHand.push(deck.pop()); }
+            updatePhase1UI();
+        }
+
+        function updatePhase1UI() {
+            document.getElementById('bot-hand').innerHTML = botHand.map(() => `<div class="card hidden"></div>`).join('');
+            
+            // Render Player Hand with Drag & Drop events and Double Click
+            document.getElementById('player-hand').innerHTML = playerHand.map((c, i) => `
+                <div class="card" 
+                     draggable="true" 
+                     ondragstart="dragStart(event, ${i})" 
+                     ondragover="dragOver(event)" 
+                     ondrop="drop(event, ${i})"
+                     ondblclick="discardCard(${i})">
+                    ${getCardHTML(c)}
+                </div>`).join('');
+                
+            document.getElementById('waste').innerHTML = wastePile.length ? getCardHTML(wastePile[wastePile.length-1]) : 'Empty';
+            document.getElementById('waste').className = wastePile.length ? 'card' : 'empty-slot';
+            document.getElementById('cards-left').innerText = deck.length;
+        }
+
+        function drawCard() {
+            if (!playerTurn || hasDrawn) return;
+            playerHand.push(deck.pop());
+            hasDrawn = true;
+            document.getElementById('status').innerHTML = "<span class='highlight'>Double-click</span> a card from your hand to discard it.";
+            updatePhase1UI();
+        }
+
+        function discardCard(index) {
+            if (!playerTurn || !hasDrawn) {
+                if(!hasDrawn && playerTurn) alert("You need to draw a card first!");
+                return;
+            }
+            wastePile.push(playerHand.splice(index, 1)[0]);
+            hasDrawn = false; playerTurn = false;
+            updatePhase1UI();
+            
+            if (deck.length === 0) return startPhase2();
+            
+            document.getElementById('status').innerText = "Bot is thinking...";
+            setTimeout(() => {
+                botHand.push(deck.pop());
+                wastePile.push(botHand.splice(Math.floor(Math.random() * botHand.length), 1)[0]);
+                playerTurn = true;
+                document.getElementById('status').innerHTML = "Bot discarded. Click the <span class='highlight'>Deck</span> to Draw!";
+                updatePhase1UI();
+                if (deck.length === 0) startPhase2();
+            }, 1000);
+        }
+
+        // --- PHASE 2 & 3 LOGIC (Remains the same as before) ---
+        function startPhase2() {
+            document.getElementById('phase1').style.display = 'none';
+            document.getElementById('phase2').style.display = 'block';
+            document.getElementById('status').innerText = "Deck empty! Build your 3 best sets.";
+            renderOrganizeUI();
+        }
+
+        function renderOrganizeUI() {
+            document.getElementById('organize-hand').innerHTML = playerHand.map((c, i) => `<div class="card" onclick="moveToSet(${i})" style="cursor:pointer;">${getCardHTML(c)}</div>`).join('');
+            for(let i=0; i<3; i++) {
+                document.getElementById(`build-set-${i}`).innerHTML = playerSets[i].map((c, j) => `<div class="card" onclick="returnToHand(${i}, ${j})" style="cursor:pointer;">${getCardHTML(c)}</div>`).join('');
+                if(playerSets[i].length === 0) document.getElementById(`build-set-${i}`).innerHTML = '<div class="empty-slot">Drop Here</div>';
+            }
+            document.getElementById('ready-btn').disabled = playerHand.length > 0;
+        }
+
+        function moveToSet(cardIndex) {
+            for(let i=0; i<3; i++) {
+                if(playerSets[i].length < 3) {
+                    playerSets[i].push(playerHand.splice(cardIndex, 1)[0]);
+                    break;
+                }
+            }
+            renderOrganizeUI();
+        }
+
+        function returnToHand(setIndex, cardIndex) {
+            playerHand.push(playerSets[setIndex].splice(cardIndex, 1)[0]);
+            renderOrganizeUI();
+        }
+
+        function startShowdown() {
+            document.getElementById('phase2').style.display = 'none';
+            document.getElementById('phase3').style.display = 'block';
+            document.getElementById('status').innerText = "SHOWDOWN! Choose a set to play.";
+            
+            botHand.sort(() => Math.random() - 0.5);
+            botSets = [ botHand.slice(0,3), botHand.slice(3,6), botHand.slice(6,9) ];
+
+            for(let i=0; i<3; i++) {
+                document.getElementById(`play-set-${i}`).innerHTML = playerSets[i].map(c => `<div class="card">${getCardHTML(c)}</div>`).join('');
+            }
+        }
+
+        function playRound(playerSetIndex) {
+            document.getElementById(`btn-play-${playerSetIndex}`).style.display = 'none';
+            document.getElementById(`play-set-${playerSetIndex}`).style.opacity = '0.5';
+            
+            let pSet = playerSets[playerSetIndex];
+            let bSet = botSets.pop();
+            
+            document.getElementById('bot-play-area').innerHTML = bSet.map(c => `<div class="card">${getCardHTML(c)}</div>`).join('');
+
+            let pScore = evaluateSet(pSet);
+            let bScore = evaluateSet(bSet);
+
+            if(pScore > bScore) { pWins++; document.getElementById('status').innerText = "You won this round!"; }
+            else if(bScore > pScore) { bWins++; document.getElementById('status').innerText = "Bot won this round!"; }
+            else { document.getElementById('status').innerText = "It's a tie round!"; }
+
+            document.getElementById('player-score').innerText = pWins;
+            document.getElementById('bot-score').innerText = bWins;
+
+            if (pWins === 2 || bWins === 2 || (botSets.length === 0)) {
+                setTimeout(() => {
+                    let finalMsg = pWins > bWins ? "🎉 YOU WIN THE GAME! 🎉" : "💀 BOT WINS THE GAME! 💀";
+                    if(pWins === bWins) finalMsg = "It's a Draw!";
+                    document.getElementById('status').innerHTML = finalMsg + " <br><button onclick='location.reload()'>Play Again</button>";
+                    document.querySelectorAll('#phase3 button').forEach(b => { if(b.innerText.includes('Play Set')) b.style.display = 'none'; });
+                }, 1000);
+            }
+        }
+
+        function evaluateSet(set) {
+            let v = set.map(c => c.num).sort((a,b) => b - a);
+            let isFlush = set[0].suit === set[1].suit && set[1].suit === set[2].suit;
+            let isSeq = (v[0]-1 === v[1] && v[1]-1 === v[2]);
+            let isTrail = v[0] === v[1] && v[1] === v[2];
+            let isPair = v[0] === v[1] || v[1] === v[2];
+
+            if (isTrail) return 60000 + v[0];
+            if (isFlush && isSeq) return 50000 + v[0];
+            if (isSeq) return 40000 + v[0];
+            if (isFlush) return 30000 + v[0];
+            if (isPair) return 20000 + (v[0]===v[1] ? v[0]*100+v[2] : v[1]*100+v[0]);
+            return 10000 + v[0]*100 + v[1]*10 + v[2];
+        }
+
+        initGame();
+    </script>
+</body>
+</html>
